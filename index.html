@@ -471,12 +471,30 @@
             const { records, updateRecord, deleteRecord } = useDatabase();
             const [viewMode, setViewMode] = useState('dashboard');
             const [selectedClient, setSelectedClient] = useState(null);
-            const [filterDays, setFilterDays] = useState('all');
+            
+            // Filter States
+            const [filterMode, setFilterMode] = useState('all'); // 'all', '1y', 'custom'
             const [sortOrder, setSortOrder] = useState('desc');
+            const [customStart, setCustomStart] = useState(() => {
+                const d = new Date();
+                d.setFullYear(d.getFullYear() - 1);
+                const m = String(d.getMonth() + 1).padStart(2, '0');
+                return `${d.getFullYear()}-${m}`;
+            });
+            const [customEnd, setCustomEnd] = useState(() => {
+                const d = new Date();
+                const m = String(d.getMonth() + 1).padStart(2, '0');
+                return `${d.getFullYear()}-${m}`;
+            });
+            
+            // Edit States
             const [editingId, setEditingId] = useState(null);
             const [remarkInput, setRemarkInput] = useState('');
 
-            useEffect(() => { setFilterDays('all'); if (['yellow', 'red', 'black'].includes(viewMode)) setSortOrder('asc'); else setSortOrder('desc'); }, [viewMode]);
+            useEffect(() => { 
+                setFilterMode('all'); 
+                if (['yellow', 'red', 'black'].includes(viewMode)) setSortOrder('asc'); else setSortOrder('desc'); 
+            }, [viewMode]);
 
             const startEditing = (id, currentRemark) => { setEditingId(id); setRemarkInput(currentRemark || ''); };
             const handleCancelEdit = () => { setEditingId(null); setRemarkInput(''); };
@@ -559,9 +577,25 @@
             }, [records]);
 
             const getPercent = (count) => { const denominator = stats.uniqueClients - (stats.dyslipidemiaCount || 0); if (denominator <= 0) return 0; return Math.round((count / denominator) * 100); };
+            
             const getProcessedList = (sourceList) => {
                 let list = [...sourceList];
-                if (filterDays !== 'all') { const now = Date.now(); const ms = filterDays * 24 * 60 * 60 * 1000; list = list.filter(item => (now - item.timestamp) <= ms); }
+                const now = Date.now();
+
+                if (filterMode === '1y') {
+                    const ms = 365 * 24 * 60 * 60 * 1000;
+                    list = list.filter(item => (now - item.timestamp) <= ms);
+                } else if (filterMode === 'custom' && customStart && customEnd) {
+                    const [sY, sM] = customStart.split('-').map(Number);
+                    const startTs = new Date(sY, sM - 1, 1).getTime();
+                    
+                    const [eY, eM] = customEnd.split('-').map(Number);
+                    // End of month: Day 0 of next month
+                    const endTs = new Date(eY, eM, 0, 23, 59, 59, 999).getTime();
+
+                    list = list.filter(item => item.timestamp >= startTs && item.timestamp <= endTs);
+                }
+
                 return list.sort((a, b) => sortOrder === 'desc' ? b.timestamp - a.timestamp : a.timestamp - b.timestamp);
             };
 
@@ -605,9 +639,9 @@
                 const handleExport = () => {
                     if (!list || list.length === 0) return;
                     let periodText = 'All Time';
-                    if (filterDays === 30) periodText = 'Last 30 Days';
-                    if (filterDays === 90) periodText = 'Last 90 Days';
-                    if (filterDays === 365) periodText = 'Last 1 Year';
+                    if (filterMode === '1y') periodText = 'Last 1 Year';
+                    if (filterMode === 'custom') periodText = `Range: ${customStart || '?'} to ${customEnd || '?'}`;
+                    
                     const header = `LIST: ${config.title}\nPERIOD: ${periodText}\nGENERATED: ${new Date().toLocaleString()}\nCOUNT: ${list.length} records\n----------------------------------------\n`;
                     const content = header + list.map(item => item.id).join('\n');
                     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -619,7 +653,32 @@
                     <div className="pb-24 px-4 pt-6 max-w-md mx-auto min-h-screen flex flex-col">
                         <div className="flex items-center justify-between mb-4"> <div className="flex items-center gap-2"> <button onClick={() => { setViewMode('dashboard'); handleCancelEdit(); }} className="p-2 -ml-2 text-slate-500 hover:bg-slate-100 rounded-full transition-colors active:scale-95"><ChevronLeft size={28} /></button> <h1 className="text-2xl font-bold text-slate-800">Member List</h1> </div> <button onClick={handleExport} className="flex items-center gap-2 px-3 py-1.5 bg-teal-600 text-white rounded-lg shadow-sm active:scale-95 transition-all hover:bg-teal-700 text-sm font-bold"><Download size={16} /> Export</button> </div>
                         <div className={`p-5 rounded-2xl mb-6 flex items-center gap-4 shadow-sm border ${config.bg} ${config.border}`}> <div className={`p-3 rounded-full bg-white/20`}> <Icon className={`w-8 h-8 ${viewMode === 'black' ? 'text-red-400' : config.color}`} /> </div> <div> <h2 className={`text-lg font-bold leading-tight ${config.color}`}>{config.title}</h2> <p className={`text-sm opacity-80 mt-1 ${config.color}`}>{list.length} {viewMode === 'all' ? 'Records' : 'Clients'} found</p> </div> </div>
-                        <div className="flex flex-col gap-4 mb-4"> <div className="flex items-center justify-between"> <div className="flex bg-slate-200 p-1 rounded-lg"> {[{ label: 'All', val: 'all' }, { label: '30d', val: 30 }, { label: '90d', val: 90 }, { label: '1y', val: 365 },].map(opt => <button key={opt.label} onClick={() => setFilterDays(opt.val)} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${filterDays === opt.val ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>{opt.label}</button>)} </div> <button onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')} className="flex items-center gap-1 text-xs font-bold text-slate-600 bg-white border border-slate-200 px-3 py-1.5 rounded-lg active:scale-95 transition-all"><ArrowUpDown size={14} /> {sortOrder === 'desc' ? 'Newest' : 'Oldest'}</button> </div> </div>
+                        
+                        <div className="flex flex-col gap-3 mb-4">
+                            <div className="flex items-center justify-between">
+                                <div className="flex bg-slate-200 p-1 rounded-lg">
+                                    <button onClick={() => setFilterMode('all')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${filterMode === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>All</button>
+                                    <button onClick={() => setFilterMode('1y')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${filterMode === '1y' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Last 1 Year</button>
+                                    <button onClick={() => setFilterMode('custom')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${filterMode === 'custom' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Months</button>
+                                </div>
+                                <button onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')} className="flex items-center gap-1 text-xs font-bold text-slate-600 bg-white border border-slate-200 px-3 py-1.5 rounded-lg active:scale-95 transition-all"><ArrowUpDown size={14} /> {sortOrder === 'desc' ? 'Newest' : 'Oldest'}</button>
+                            </div>
+                            
+                            {filterMode === 'custom' && (
+                                <div className="flex items-center gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-sm animate-fade-in">
+                                    <div className="flex-1">
+                                        <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">From Month</label>
+                                        <input type="month" value={customStart} onChange={(e) => setCustomStart(e.target.value)} className="w-full text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-2 outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500" />
+                                    </div>
+                                    <div className="text-slate-300 pt-4">→</div>
+                                    <div className="flex-1">
+                                        <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">To Month</label>
+                                        <input type="month" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} className="w-full text-sm font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-2 outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500" />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
                         <div className="space-y-3 flex-1">
                             {list.map((item) => (
                                 <div key={item.recordId} onClick={() => setSelectedClient(item.id)} className="bg-white p-4 rounded-xl shadow-sm border border-slate-100 flex flex-col gap-3 animate-fade-in cursor-pointer active:scale-[0.99] transition-transform hover:border-teal-200">
